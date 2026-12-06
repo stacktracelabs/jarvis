@@ -8,10 +8,12 @@ Základnou jednotkou je adresár projektu alebo konkrétneho Git worktree. Jarvi
 
 Cieľom prvej fázy je celý lokálny vývojový cyklus na **každej platforme zvlášť**. Platí aj pre Ubuntu bez grafického rozhrania, na ktorom pracuje agent.
 
-- **Príprava stroja.** `jarvis setup` pripraví natívne PHP, PHP-FPM a Nginx, nastaví lokálne DNS pre `.test` a dôveru vo vývojovú certifikačnú autoritu. Systémové služby sa spustia aj po reštarte. Jarvis spravuje toto nastavenie priamo na hostiteľskom systéme. Samostatné weby sú v tejto fáze dostupné cez loopback.
+Prvým míľnikom je opakovateľná inštalácia a sprístupnenie PHP projektu cez HTTPS. [Scope 01 · Lokálne PHP prostredie s HTTPS](01-lokalne-php-prostredie.md)
+
+- **Príprava stroja.** `jarvis install` pripraví natívne PHP, PHP-FPM, Nginx, Composer, fnm a Node.js, nastaví lokálne DNS pre `.test` a dôveru vo vývojovú certifikačnú autoritu. Systémové služby sa spustia aj po reštarte. Samostatné weby sú v tejto fáze dostupné cez loopback.
 - **Registrácia webu.** Používateľ alebo agent spustí `jarvis link` v adresári worktree. Jarvis odvodí meno z adresára alebo prijme zadané meno, nastaví webový koreň Laravelu na `public/`, priradí PHP a vystaví certifikát pre zvolenú doménu. Výstupom príkazu je URL, ktorú možno hneď otvoriť. Opakované spustenie pre ten istý worktree zachová jeho adresu.
 - **Viac projektov.** Každý registrovaný worktree má vlastnú doménu a môže používať vlastnú podporovanú verziu PHP. Rovnakú verziu má používať PHP-FPM aj projektové príkazy ako Artisan. Jarvis vie vypísať registrované weby a zrušiť registráciu po skončení práce. Ak meno už patrí inému worktree, oznámi kolíziu a zachová pôvodné smerovanie.
-- **Vite a Reverb.** Vývojár spúšťa dev stack bežným projektovým príkazom. Jarvis zabezpečí pridelenie interných portov a smerovanie HTTPS a WebSocketov ku konkrétnemu worktree. Laravel Vite plugin zapíše do `public/hot` adresu dostupnú z prehliadača, napríklad `https://vite.obchod-platby.test`. Reverb prijíma spojenia z prehliadača cez `wss://`. Prípustná je jednorazová integrácia v konfigurácii projektu. Nový worktree potom dostane vlastné adresy a porty automaticky.
+- **Vite a Reverb.** V ďalšom míľniku lokálnej fázy Jarvis zabezpečí pridelenie interných portov a smerovanie HTTPS a WebSocketov ku konkrétnemu worktree. Vývojár nastavuje `APP_URL`, Vite aj Reverb a spúšťa dev stack bežným projektovým príkazom. Cieľom je, aby Laravel Vite plugin zapísal do `public/hot` adresu dostupnú z prehliadača, napríklad `https://vite.obchod-platby.test`, a aby Reverb prijímal spojenia cez `wss://`.
 
 ### Kedy je prvá fáza hotová
 
