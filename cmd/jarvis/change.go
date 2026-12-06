@@ -88,7 +88,7 @@ func unlinkIndex(req registry.Request, s registry.State) int {
 	if req.Name != "" {
 		return s.ByName(req.Name)
 	}
-	// An exact match keeps a repeated unlink of a nested worktree from
+	// An exact match keeps a repeated unlink of a nested project from
 	// removing its parent after the first command succeeds.
 	return slices.IndexFunc(s.Sites, func(site registry.Site) bool { return site.Project == req.Project })
 }
@@ -125,7 +125,7 @@ func apply(req registry.Request, s *registry.State) (string, error) {
 		} else {
 			i := s.At(req.Project)
 			if i < 0 {
-				return "", fmt.Errorf("%q is outside every linked worktree; run jarvis link in the project first", req.Project)
+				return "", fmt.Errorf("%q is outside every linked project. Run jarvis link from the project root first", req.Project)
 			}
 			s.Sites[i].Pin = req.Version
 		}
@@ -148,7 +148,7 @@ func completion(req registry.Request, s registry.State) string {
 	case "php default":
 		return "Default PHP is " + req.Version + "."
 	case "php use":
-		return "Worktree pinned to PHP " + req.Version + "."
+		return "This project now uses PHP " + req.Version + "."
 	}
 	return fmt.Sprintf("Jarvis is ready. Default PHP %s, %d registered site(s). Open a new shell to use php and composer.", s.Default, len(s.Sites))
 }

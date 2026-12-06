@@ -16,19 +16,20 @@ import (
 
 var version = "dev"
 
-const usage = `Jarvis — local PHP projects on macOS and Ubuntu
+const usage = `Jarvis — a local Laravel development environment for macOS and Ubuntu
 
   jarvis install                      Install or repair the stack as your developer account
-  jarvis link [name] [--root path]    Serve this worktree at https://<name>.test
+  jarvis install --cli-only           Install the jarvis command for your account
+  jarvis link [name] [--root path]    Serve this project at https://<name>.test
   jarvis sites                        List active URLs, PHP versions and directories
-  jarvis unlink [name]                Remove a named site or the current worktree's site
+  jarvis unlink [name]                Stop serving this project or a named site
   jarvis php install 8.4|8.5          Install a PHP branch alongside existing branches
   jarvis php default 8.4|8.5          Select the default installed PHP branch
-  jarvis php use 8.4|8.5              Pin the current worktree to an installed PHP branch
+  jarvis php use 8.4|8.5              Select an installed PHP version for this project
   jarvis version                      Show the Jarvis version
   jarvis help                         Show this help
 
-From a linked worktree or its subdirectories, php and composer use that site's PHP.
+Inside a linked project, php and composer use the project's PHP version.
 Open a new shell after install to pick up the managed entrypoints.
 `
 
@@ -106,6 +107,9 @@ func run(entry string, args []string) error {
 	if os.Geteuid() == 0 {
 		return errors.New("run jarvis as your developer account; it requests sudo for individual system steps")
 	}
+	if req.Action == "install --cli-only" {
+		return p.installCLI()
+	}
 	if req.Action == "link" || req.Action == "php use" || (req.Action == "unlink" && req.Name == "") {
 		req.Project, err = registry.Directory(".")
 		if err != nil {
@@ -139,6 +143,10 @@ func parse(args []string) (registry.Request, error) {
 	switch r.Action {
 	case "install":
 		if len(args) == 1 {
+			return r, nil
+		}
+		if len(args) == 2 && args[1] == "--cli-only" {
+			r.Action = "install --cli-only"
 			return r, nil
 		}
 	case "unlink":

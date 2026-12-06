@@ -16,6 +16,27 @@ import (
 	"jarvis/internal/toolchain"
 )
 
+func (p paths) installCLI() error {
+	lock, err := p.store.Lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(p.bin, "jarvis")
+	if err := installExecutable(exe, target); err != nil {
+		return err
+	}
+	if err := toolchain.EnsureCLIPath(p.data, p.bin); err != nil {
+		return err
+	}
+	fmt.Println("Open a new terminal and run jarvis install to set up your Laravel environment.")
+	return nil
+}
+
 func (p paths) reconcile(action string, s registry.State) error {
 	if action == "install" {
 		exe, err := os.Executable()
@@ -68,9 +89,6 @@ func (p paths) reconcile(action string, s registry.State) error {
 }
 
 func ensureEntrypoints(source, bin string) error {
-	if err := os.MkdirAll(bin, 0755); err != nil {
-		return err
-	}
 	target := filepath.Join(bin, "jarvis")
 	var missing []string
 	for _, name := range []string{"php", "composer"} {
@@ -125,6 +143,9 @@ func digest(path string) ([]byte, error) {
 }
 
 func installExecutable(source, target string) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return err
+	}
 	src, err := os.Open(source)
 	if err != nil {
 		return err

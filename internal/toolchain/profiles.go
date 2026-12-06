@@ -69,11 +69,24 @@ func updateProfile(path, init string) error {
 	return nil
 }
 
-func ensureProfiles(dataDir, binDir, php string) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
+// EnsureCLIPath enables the command before the PHP and Node stack is installed.
+// An existing shell-init.sh may already initialize fnm for a provisioned stack.
+func EnsureCLIPath(dataDir, binDir string) error {
+	init := filepath.Join(dataDir, "shell-init.sh")
+	if _, err := os.Lstat(init); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(dataDir, 0700); err != nil {
+			return err
+		}
+		if err := write(init, []byte("export PATH="+shellQuote(binDir)+":\"$PATH\"\n"), 0600); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
+	return registerProfiles(init)
+}
+
+func ensureProfiles(dataDir, binDir, php string) error {
 	init := filepath.Join(dataDir, "shell-init.sh")
 	// fnm creates an independent multishell symlink for each terminal. Read
 	// its path as data: neither a user's directory nor fnm's environment is
@@ -94,6 +107,14 @@ if [ "${_jarvis_initialized_pid:-}" != "$$" ]; then
 fi
 `
 	if err := write(init, []byte(script), 0600); err != nil {
+		return err
+	}
+	return registerProfiles(init)
+}
+
+func registerProfiles(init string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
 		return err
 	}
 	zshDir := os.Getenv("ZDOTDIR")

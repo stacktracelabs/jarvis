@@ -22,7 +22,7 @@ func contents(t *testing.T, path string) []byte {
 
 func TestSiteCertificateLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	const fqdn = "worktree.test"
+	const fqdn = "shop.test"
 	cert, key, err := EnsureSite(dir, fqdn)
 	if err != nil {
 		t.Fatal(err)

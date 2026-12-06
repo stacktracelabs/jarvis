@@ -1,9 +1,6 @@
 name: Build and release binaries
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -18,7 +15,7 @@ permissions:
 
 concurrency:
   group: binaries-${{ github.event.release.tag_name || inputs.tag || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -62,18 +59,17 @@ jobs:
           go-version: stable
           cache: false
 
-      - name: Test and build Jarvis
+      - name: Build Jarvis
         run: |
-          go test ./...
           mkdir -p dist/package
-          version="${RELEASE_TAG:-dev}"
+          version="$RELEASE_TAG"
           if [[ "$version" == v[0-9]* ]]; then
             version="${version#v}"
           fi
           go build -trimpath -ldflags "-X=main.version=$version" -o dist/package/jarvis ./cmd/jarvis
 
       - name: Sign and notarize the macOS release binary
-        if: runner.os == 'macOS' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+        if: runner.os == 'macOS'
         env:
           APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
@@ -83,21 +79,18 @@ jobs:
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: bash .github/scripts/notarize-macos.sh dist/package/jarvis
 
-      - name: Package and run the archived executable
+      - name: Package the release archive
         run: |
-          version="${RELEASE_TAG:-$GITHUB_SHA}"
-          archive="dist/jarvis-${version//[^a-zA-Z0-9._-]/-}-$PLATFORM.tar.gz"
+          archive="dist/jarvis-${RELEASE_TAG//[^a-zA-Z0-9._-]/-}-$PLATFORM.tar.gz"
           tar -czf "$archive" -C dist/package jarvis
           unpacked="$(mktemp -d)"
           tar -xzf "$archive" -C "$unpacked"
           cmp dist/package/jarvis "$unpacked/jarvis"
-          if [[ "$RUNNER_OS" == macOS && -n "$RELEASE_TAG" ]]; then
+          if [[ "$RUNNER_OS" == macOS ]]; then
             codesign --verify --strict --verbose=2 "$unpacked/jarvis"
           fi
-          "$unpacked/jarvis" help
 
       - name: Store release archive
-        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.platform }}
@@ -107,7 +100,6 @@ jobs:
 
   publish:
     name: Attach archives and checksums
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

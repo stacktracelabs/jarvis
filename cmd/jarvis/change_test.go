@@ -174,12 +174,12 @@ func TestDispatchPreservesArguments(t *testing.T) {
 	}
 }
 
-func TestDefaultAndPinRemainIndependentAcrossNestedWorktrees(t *testing.T) {
+func TestDefaultAndPinRemainIndependentAcrossNestedProjects(t *testing.T) {
 	dir, err := registry.Directory(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := filepath.Join(dir, "worktree")
+	child := filepath.Join(dir, "child")
 	if err := os.Mkdir(child, 0755); err != nil {
 		t.Fatal(err)
 	}

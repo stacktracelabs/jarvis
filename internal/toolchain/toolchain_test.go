@@ -104,10 +104,26 @@ func TestProfilesPreserveUserContents(t *testing.T) {
 	if err := os.Symlink(login, filepath.Join(home, ".bash_profile")); err != nil {
 		t.Fatal(err)
 	}
+	if err := EnsureCLIPath(dir, home); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if err := ensureProfiles(dir, home, "/path/to/php"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Updating only the CLI must preserve the configured PHP and fnm initialization.
+	init := filepath.Join(dir, "shell-init.sh")
+	before, err := os.ReadFile(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureCLIPath(dir, home); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(init)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("CLI update changed shell initialization", err)
 	}
 	for _, name := range []string{".bashrc", ".zshrc", "login"} {
 		b, err := os.ReadFile(filepath.Join(home, name))
