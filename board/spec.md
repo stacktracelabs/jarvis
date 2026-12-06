@@ -4,19 +4,14 @@ Jarvis provides a native Laravel development environment on macOS and Ubuntu, in
 
 ## Phase 1. Standalone development
 
-Each machine must support the full local workflow independently.
+Each machine works independently. A developer or agent links a project directory with one command and receives its HTTPS URL. Each project can use its own PHP version for both web requests and CLI commands. A passkey-enabled application must support registration and sign-in on its stable HTTPS origin. [Scope 01. Local PHP environment](01-local-php-environment.md)
 
-- **PHP and HTTPS.** A developer or agent links a project directory with one command and receives its URL. Each project can use its own PHP version for both web requests and CLI commands. [Scope 01: Local PHP environment](01-local-php-environment.md)
-- **Vite and Reverb.** In a later local milestone, Jarvis allocates internal ports per site and routes HTTPS and WebSocket traffic to the corresponding services. The developer configures the application and starts the usual development command. The URL written to `public/hot` must be reachable from the browser, and Echo must reach Reverb over `wss://`.
+## Phase 2. Private access to remote Laravel sites
 
-The complete local workflow must work on both platforms. With two sites running, editing a file reloads the matching site's assets and a broadcast reaches that site's client. A passkey-enabled application must support registration and sign-in on its stable HTTPS origin.
+A developer enables remote access on a server and pairs a Mac using the server's IP address and a one-time code. The same workflow works on a LAN or over WireGuard. The Mac can connect to several servers at once and open their Laravel sites at their usual HTTPS addresses. Each authenticated Jarvis tunnel carries site updates and web traffic. [Scope 02. Remote Laravel sites](02-remote-laravel-sites.md)
 
-## Phase 2. Access over a private VPN
+## Later milestones. Vite and Reverb
 
-After standalone development works on both platforms, the Mac can connect to a remote Jarvis environment once, for example with `jarvis connect devbox`.
+Vite is the next milestone. Jarvis allocates internal ports per site and routes asset requests and hot reload connections to that site's Vite server. The developer configures Vite and starts the usual development command. The URL in `public/hot` must work in the browser for both local and remote sites. With two sites running, an edit reloads the matching site's assets.
 
-- Over authenticated SSH, the Mac retrieves the server's site registry and public CA certificate. The signing key stays on the server.
-- The Mac resolves local site names to loopback and remote names to the server's VPN address. The browser connects directly to the server over HTTPS or WSS. Remote access is restricted to the private VPN.
-- Registrations and removals propagate to connected clients and sync after reconnection. If two environments claim the same name, Jarvis identifies both and preserves the existing route.
-
-To verify this workflow, an agent must be able to link and serve a project on the Ubuntu machine while the Mac is offline. Once the Mac reconnects, the developer can open the site's URL, see a Vite update, and receive a Reverb event without looking up a port.
+Reverb uses the site's secure WebSocket route so Echo can receive broadcasts over `wss://`.
