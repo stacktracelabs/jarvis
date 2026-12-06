@@ -4,20 +4,23 @@ Jarvis serves a local PHP project or Git worktree at a stable HTTPS address such
 
 ## Installation
 
-To build the binary from source, run these commands from the repository root with Go 1.22 or later.
+Download the archive for your operating system and CPU from [GitHub Releases](https://github.com/stacktracelabs/jarvis/releases). For an Apple Silicon Mac, choose `macos-arm64`. For Ubuntu, choose `linux-arm64` or `linux-x86_64` to match your CPU. The macOS binary carries a Developer ID signature and Apple notarization. Extract the archive and run Jarvis as your development user. It requests elevated privileges for individual system changes.
+
+```sh
+./jarvis install
+```
+
+To build from source, run these commands from the repository root with Go 1.22 or later.
 
 ```sh
 mkdir -p dist
 go build -o dist/jarvis ./cmd/jarvis
-```
-
-Run the binary for your operating system and architecture as your development user. Jarvis requests elevated privileges for system changes.
-
-```sh
 ./dist/jarvis install
 ```
 
 Open a new terminal to use `jarvis`, `php`, and `composer` from `~/.local/bin`. PHP 8.5 is the default. The installer also sets up fnm, Node.js, and npm. If another program owns a required command or port, Jarvis reports the conflict.
+
+Run `jarvis version` to see the release version (for example, `jarvis 0.1.0` for tag `v0.1.0`). Local source builds report `jarvis dev`.
 
 ## Serve a project
 

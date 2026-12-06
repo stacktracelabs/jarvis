@@ -1,0 +1,130 @@
+name: Build and release binaries
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub Release tag to rebuild
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binaries-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: '0'
+      PLATFORM: ${{ matrix.platform }}
+
+    steps:
+      - name: Check manual release target
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view --repo "$GITHUB_REPOSITORY" --json tagName -- "$RELEASE_TAG"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Test and build Jarvis
+        run: |
+          go test ./...
+          mkdir -p dist/package
+          version="${RELEASE_TAG:-dev}"
+          if [[ "$version" == v[0-9]* ]]; then
+            version="${version#v}"
+          fi
+          go build -trimpath -ldflags "-X=main.version=$version" -o dist/package/jarvis ./cmd/jarvis
+
+      - name: Sign and notarize the macOS release binary
+        if: runner.os == 'macOS' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: bash .github/scripts/notarize-macos.sh dist/package/jarvis
+
+      - name: Package and run the archived executable
+        run: |
+          version="${RELEASE_TAG:-$GITHUB_SHA}"
+          archive="dist/jarvis-${version//[^a-zA-Z0-9._-]/-}-$PLATFORM.tar.gz"
+          tar -czf "$archive" -C dist/package jarvis
+          unpacked="$(mktemp -d)"
+          tar -xzf "$archive" -C "$unpacked"
+          cmp dist/package/jarvis "$unpacked/jarvis"
+          if [[ "$RUNNER_OS" == macOS && -n "$RELEASE_TAG" ]]; then
+            codesign --verify --strict --verbose=2 "$unpacked/jarvis"
+          fi
+          "$unpacked/jarvis" help
+
+      - name: Store release archive
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attach archives and checksums
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to GitHub Release
+        working-directory: dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum jarvis-*.tar.gz > SHA256SUMS
+          gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" jarvis-*.tar.gz SHA256SUMS

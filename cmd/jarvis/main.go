@@ -14,6 +14,8 @@ import (
 	"jarvis/internal/registry"
 )
 
+var version = "dev"
+
 const usage = `Jarvis — local PHP projects on macOS and Ubuntu
 
   jarvis install                      Install or repair the stack as your developer account
@@ -23,6 +25,7 @@ const usage = `Jarvis — local PHP projects on macOS and Ubuntu
   jarvis php install 8.4|8.5          Install a PHP branch alongside existing branches
   jarvis php default 8.4|8.5          Select the default installed PHP branch
   jarvis php use 8.4|8.5              Pin the current worktree to an installed PHP branch
+  jarvis version                      Show the Jarvis version
   jarvis help                         Show this help
 
 From a linked worktree or its subdirectories, php and composer use that site's PHP.
@@ -51,6 +54,10 @@ func run(entry string, args []string) error {
 	if !shim && (len(args) == 0 || (len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h"))) {
 		fmt.Print(usage)
 		return nil
+	}
+	if !shim && len(args) == 1 && args[0] == "version" {
+		_, err := fmt.Println("jarvis", version)
+		return err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
