@@ -1,36 +1,22 @@
-# Jarvis
+# Jarvis product specification
 
-Jarvis je vlastný nástroj na správu natívnych vývojových prostredí na macOS a Ubuntu. Na Macu preberá úlohu Laravel Valetu. Každý stroj dokáže samostatne hostovať a testovať projekty. Prepojenie strojov neskôr umožní otvoriť vzdialený web z Macu cez súkromnú VPN pod rovnakou adresou, akú používa agent na serveri.
+Jarvis manages native development environments on macOS and Ubuntu, including headless Ubuntu machines used by agents. A project or Git worktree gets a stable HTTPS URL such as `https://shop-payments.test`. The application and its services run on the machine that owns the worktree, so it can reach local databases and Redis through `localhost`.
 
-Základnou jednotkou je adresár projektu alebo konkrétneho Git worktree. Jarvis mu priradí stabilnú HTTPS adresu, napríklad `https://obchod-platby.test`. Kód, PHP, Vite aj Reverb bežia na stroji, kde leží worktree. Databáza a Redis môžu ďalej používať `localhost`.
+## Phase 1. Standalone development
 
-## 1. Samostatné prostredie na jednom stroji
+Each machine must support the full local workflow independently.
 
-Cieľom prvej fázy je celý lokálny vývojový cyklus na **každej platforme zvlášť**. Platí aj pre Ubuntu bez grafického rozhrania, na ktorom pracuje agent.
+- **PHP and HTTPS.** A developer or agent registers a worktree with one command and receives its URL. Each worktree can select a PHP version for both web requests and CLI commands. [Scope 01: Local PHP environment](01-local-php-environment.md)
+- **Vite and Reverb.** In a later local milestone, Jarvis allocates internal ports per worktree and routes HTTPS and WebSocket traffic to the corresponding services. The developer configures the application and starts the usual development command. The URL written to `public/hot` must be reachable from the browser, and Echo must reach Reverb over `wss://`.
 
-Prvým míľnikom je opakovateľná inštalácia a sprístupnenie PHP projektu cez HTTPS. [Scope 01 · Lokálne PHP prostredie s HTTPS](01-lokalne-php-prostredie.md)
+The complete local workflow must work on both platforms. With two worktrees running, editing a file reloads the matching site's assets and a broadcast reaches that worktree's client. A passkey-enabled application must support registration and sign-in on its stable HTTPS origin.
 
-- **Príprava stroja.** `jarvis install` pripraví natívne PHP, PHP-FPM, Nginx, Composer, fnm a Node.js, nastaví lokálne DNS pre `.test` a dôveru vo vývojovú certifikačnú autoritu. Systémové služby sa spustia aj po reštarte. Samostatné weby sú v tejto fáze dostupné cez loopback.
-- **Registrácia webu.** Používateľ alebo agent spustí `jarvis link` v adresári worktree. Jarvis odvodí meno z adresára alebo prijme zadané meno, nastaví webový koreň Laravelu na `public/`, priradí PHP a vystaví certifikát pre zvolenú doménu. Výstupom príkazu je URL, ktorú možno hneď otvoriť. Opakované spustenie pre ten istý worktree zachová jeho adresu.
-- **Viac projektov.** Každý registrovaný worktree má vlastnú doménu a môže používať vlastnú podporovanú verziu PHP. Rovnakú verziu má používať PHP-FPM aj projektové príkazy ako Artisan. Jarvis vie vypísať registrované weby a zrušiť registráciu po skončení práce. Ak meno už patrí inému worktree, oznámi kolíziu a zachová pôvodné smerovanie.
-- **Vite a Reverb.** V ďalšom míľniku lokálnej fázy Jarvis zabezpečí pridelenie interných portov a smerovanie HTTPS a WebSocketov ku konkrétnemu worktree. Vývojár nastavuje `APP_URL`, Vite aj Reverb a spúšťa dev stack bežným projektovým príkazom. Cieľom je, aby Laravel Vite plugin zapísal do `public/hot` adresu dostupnú z prehliadača, napríklad `https://vite.obchod-platby.test`, a aby Reverb prijímal spojenia cez `wss://`.
+## Phase 2. Access over a private VPN
 
-### Kedy je prvá fáza hotová
+After standalone development works on both platforms, the Mac can connect to a remote Jarvis environment once, for example with `jarvis connect devbox`.
 
-Každý scenár overíme samostatne na macOS aj na Ubuntu. Na Ubuntu možno použiť prehliadač spustený na tom istom stroji.
+- Over authenticated SSH, the Mac retrieves the server's site registry and public CA certificate. The signing key stays on the server.
+- The Mac resolves local site names to loopback and remote names to the server's VPN address. The browser connects directly to the server over HTTPS or WSS. Remote access is restricted to the private VPN.
+- Registrations and removals propagate to connected clients and sync after reconnection. If two environments claim the same name, Jarvis identifies both and preserves the existing route.
 
-1. Po prvotnom nastavení zaregistrujeme Laravel projekt a otvoríme jeho `.test` URL cez HTTPS. Prehliadač certifikátu dôveruje a aplikácia aj Artisan používajú PHP zvolené pre projekt.
-2. Spustíme dva worktrees jedného projektu súčasne. Oba načítajú vlastné assety. Po úprave súboru v prvom worktree Vite aktualizuje správnu stránku a druhá ostane bez zmeny.
-3. V oboch worktrees spustíme Reverb. Udalosť odoslanú z aplikácie dostane klient príslušného worktree. Vývojár pri tom ručne neprideľuje porty.
-4. V aplikácii s podporou passkeys zaregistrujeme a následne použijeme passkey na jej stabilnej HTTPS doméne.
-5. Po reštarte stroja zostanú registrované domény a certifikáty funkčné. Po zrušení registrácie jedného worktree druhý web naďalej funguje.
-
-## 2. Prepojenie prostredí cez VPN
-
-Táto fáza nasleduje po overení samostatného prostredia na oboch platformách. Využije tie isté weby, domény a projektové príkazy.
-
-- Používateľ na Macu raz pripojí Ubuntu server, napríklad cez `jarvis connect devbox`. Jarvis cez overené SSH získa zoznam webov a verejný certifikát vývojovej autority servera. Súkromný kľúč autority zostáva na stroji, ktorý certifikáty vydáva.
-- Resolver na Macu smeruje lokálne mená na loopback a mená vzdialených webov na VPN adresu príslušného servera. Prehliadač nadviaže HTTPS alebo WSS spojenie priamo so serverom. Prístup zvonka je obmedzený na súkromnú VPN.
-- Registrácia a zrušenie vzdialeného webu sa automaticky prejavia aj na pripojenom Macu. Ak bol Mac vypnutý, zoznam sa zosúladí po opätovnom pripojení. Pri kolízii mien Jarvis identifikuje dotknuté weby a zachová existujúce smerovanie.
-
-Fázu overíme vytvorením worktree na Ubuntu pri vypnutom Macu. Agent na serveri otvorí jeho HTTPS adresu a otestuje aplikáciu. Po pripojení Macu používateľ otvorí tú istú adresu, načíta assety, uvidí zmenu cez Vite HMR a prijme udalosť cez Reverb. Postačí mu URL bez čísla portu a bez ďalšej konfigurácie worktree.
+To verify this workflow, an agent must be able to create and use a worktree while the Mac is offline. Once the Mac reconnects, the developer can open the agent's URL, see a Vite update, and receive a Reverb event without looking up a port.
