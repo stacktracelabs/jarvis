@@ -20,11 +20,14 @@ var version = "dev"
 
 const usage = `Jarvis — a local Laravel development environment for macOS and Ubuntu
 
-  jarvis install                      Install or repair the stack as your developer account
+  jarvis install [--with node]        Install or repair the stack and selected components
   jarvis install --cli-only           Install the jarvis command for your account
+  jarvis add node                     Add Node.js LTS, npm, and fnm to this environment
   jarvis link [name] [--root path]    Serve this project at https://<name>.test
   jarvis sites                        List active URLs, PHP versions and directories
   jarvis unlink [name]                Stop serving this project or a named site
+  jarvis php [args...]                Run PHP using the current project's PHP version
+  jarvis composer [args...]           Run Composer using the current project's PHP version
   jarvis php install 8.4|8.5          Install a PHP branch alongside existing branches
   jarvis php default 8.4|8.5          Select the default installed PHP branch
   jarvis php use 8.4|8.5              Select an installed PHP version for this project
@@ -35,7 +38,7 @@ const usage = `Jarvis — a local Laravel development environment for macOS and 
   jarvis version                      Show the Jarvis version
   jarvis help                         Show this help
 
-Inside a linked project, php and composer use the project's PHP version.
+Outside a linked project, PHP and Composer use the default PHP version.
 Open a new shell after install to pick up the managed entrypoints.
 `
 
@@ -78,34 +81,7 @@ func run(entry string, args []string) error {
 	}
 	p := pathsFor(home)
 	if shim {
-		r, err := p.store.Load()
-		if err != nil {
-			return err
-		}
-		if r.Active == nil {
-			return errors.New("run jarvis install to finish setting up the developer account")
-		}
-		dir, err := registry.Directory(".")
-		if err != nil {
-			return err
-		}
-		php := host.PHPBinary(r.Active.Version(r.Active.At(dir)))
-		argv, err := dispatchArgs(php, p.data, entry, args)
-		if err != nil {
-			return err
-		}
-		if i := r.Active.At(dir); entry == "php" && i >= 0 && len(args) >= 2 && filepath.Base(args[0]) == "artisan" && args[1] == "reverb:start" {
-			if _, explicit := os.LookupEnv("REVERB_SERVER_HOST"); !explicit {
-				os.Setenv("REVERB_SERVER_HOST", "127.0.0.1")
-			}
-			if err := remote.RecordReverb(p.data, r.Active.Sites[i]); err != nil {
-				return err
-			}
-		}
-		if err := syscall.Exec(php, argv, os.Environ()); err != nil {
-			return fmt.Errorf("execute %q: %w (run jarvis install to repair PHP)", php, err)
-		}
-		return nil
+		return p.runProjectTool(entry, args)
 	}
 	if args[0] == "sites" && len(args) == 1 {
 		r, err := p.store.Load()
@@ -124,11 +100,21 @@ func run(entry string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if req.Action == "php" || req.Action == "composer" {
+		return p.runProjectTool(req.Action, args[1:])
+	}
 	if os.Geteuid() == 0 {
 		return errors.New("run jarvis as your developer account; it requests sudo for individual system steps")
 	}
 	if req.Action == "install --cli-only" {
 		return p.installCLI()
+	}
+	// A running agent reads the same registry. Upgrade it before a command
+	// first publishes a format that the older service cannot read.
+	if req.Action != "install" {
+		if err := p.prepareRegistryUpgrade(home); err != nil {
+			return err
+		}
 	}
 	if req.Action == "link" || req.Action == "php use" || (req.Action == "unlink" && req.Name == "") {
 		req.Project, err = registry.Directory(".")
@@ -136,7 +122,7 @@ func run(entry string, args []string) error {
 			return err
 		}
 	}
-	result, err := change(p.store, req, p.reconcile)
+	result, err := change(p.store, req, p.reconcile, firstInstallComponent)
 	if err == nil {
 		if req.Action == "install" {
 			if _, statErr := os.Stat(filepath.Join(p.data, "remote")); statErr == nil {
@@ -168,6 +154,38 @@ func run(entry string, args []string) error {
 	return err
 }
 
+func (p paths) runProjectTool(tool string, args []string) error {
+	r, err := p.store.Load()
+	if err != nil {
+		return err
+	}
+	if r.Active == nil {
+		return errors.New("run jarvis install to finish setting up the developer account")
+	}
+	dir, err := registry.Directory(".")
+	if err != nil {
+		return err
+	}
+	site := r.Active.At(dir)
+	php := host.PHPBinary(r.Active.Version(site))
+	argv, err := dispatchArgs(php, p.data, tool, args)
+	if err != nil {
+		return err
+	}
+	if tool == "php" && site >= 0 && len(args) >= 2 && filepath.Base(args[0]) == "artisan" && args[1] == "reverb:start" {
+		if _, explicit := os.LookupEnv("REVERB_SERVER_HOST"); !explicit {
+			os.Setenv("REVERB_SERVER_HOST", "127.0.0.1")
+		}
+		if err := remote.RecordReverb(p.data, r.Active.Sites[site]); err != nil {
+			return err
+		}
+	}
+	if err := syscall.Exec(php, argv, os.Environ()); err != nil {
+		return fmt.Errorf("execute %q: %w (run jarvis install to repair PHP)", php, err)
+	}
+	return nil
+}
+
 func dispatchArgs(php, data, entry string, args []string) ([]string, error) {
 	if !filepath.IsAbs(php) {
 		return nil, fmt.Errorf("missing absolute path for selected PHP interpreter: %q", php)
@@ -194,6 +212,21 @@ func parse(args []string) (registry.Request, error) {
 			r.Action = "install --cli-only"
 			return r, nil
 		}
+		switch {
+		case len(args) == 3 && args[1] == "--with":
+			r.Component = args[2]
+		case len(args) == 2 && strings.HasPrefix(args[1], "--with="):
+			r.Component = strings.TrimPrefix(args[1], "--with=")
+		default:
+			return r, errors.New("usage: jarvis install [--with node] or jarvis install --cli-only")
+		}
+		return r, registry.CheckComponent(r.Component)
+	case "add":
+		if len(args) != 2 {
+			return r, errors.New("usage: jarvis add node")
+		}
+		r.Component = args[1]
+		return r, registry.CheckComponent(r.Component)
 	case "unlink":
 		if len(args) == 1 {
 			return r, nil
@@ -235,14 +268,20 @@ func parse(args []string) (registry.Request, error) {
 			}
 		}
 		return r, nil
+	case "composer":
+		return r, nil
 	case "php":
-		if len(args) == 3 && (args[1] == "install" || args[1] == "default" || args[1] == "use") {
-			if !registry.Supported(args[2]) {
-				return r, fmt.Errorf("unsupported PHP %q; choose 8.4 or 8.5", args[2])
-			}
-			r.Action, r.Version = "php "+args[1], args[2]
+		if len(args) < 2 || (args[1] != "install" && args[1] != "default" && args[1] != "use") {
 			return r, nil
 		}
+		if len(args) != 3 {
+			return r, fmt.Errorf("usage: jarvis php %s <8.4|8.5>", args[1])
+		}
+		if !registry.Supported(args[2]) {
+			return r, fmt.Errorf("unsupported PHP %q; choose 8.4 or 8.5", args[2])
+		}
+		r.Action, r.Version = "php "+args[1], args[2]
+		return r, nil
 	}
 	return r, fmt.Errorf("invalid command %q; run jarvis help", strings.Join(args, " "))
 }

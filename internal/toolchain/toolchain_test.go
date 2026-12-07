@@ -108,7 +108,7 @@ func TestProfilesPreserveUserContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := ensureProfiles(dir, home, "/path/to/php"); err != nil {
+		if err := EnsureProfiles(dir, home, "/path/to/php", Fnm{Executable: filepath.Join(home, "fnm"), Dir: dir}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,7 +174,7 @@ func TestProfileInitializesEachShellOnce(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "fnm"), []byte(fixture), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureProfiles(home, bin, php); err != nil {
+	if err := EnsureProfiles(home, bin, php, Fnm{Executable: filepath.Join(bin, "fnm"), Dir: home}); err != nil {
 		t.Fatal(err)
 	}
 	for _, shell := range []string{"bash", "zsh"} {
@@ -198,5 +198,28 @@ func TestProfileInitializesEachShellOnce(t *testing.T) {
 				t.Fatalf("fnm initialization calls %q %v", b, err)
 			}
 		})
+	}
+}
+
+func TestProfilePreservesActiveExternalFnm(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", home)
+	t.Setenv("FNM_DIR", filepath.Join(home, "user store"))
+	t.Setenv("FNM_MULTISHELL_PATH", filepath.Join(home, "active shell"))
+	counter := filepath.Join(home, "external-fnm-called")
+	exe := filepath.Join(home, "fnm")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\ntouch "+shellQuote(counter)+"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureProfiles(home, home, "/usr/bin/false", Fnm{Executable: exe, Dir: home, external: true}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/bash", "-ec", `. "$HOME/.bashrc"; test "$FNM_DIR" = "$HOME/user store"; test "$FNM_MULTISHELL_PATH" = "$HOME/active shell"`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if _, err := os.Stat(counter); !os.IsNotExist(err) {
+		t.Fatal("external shell was initialized a second time", err)
 	}
 }

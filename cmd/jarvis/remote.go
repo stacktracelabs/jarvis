@@ -45,7 +45,20 @@ func (p paths) startAgent(home string) error {
 	return errors.New("Jarvis remote service did not start")
 }
 
-func (p paths) prepareAgent(home string) error {
+func (p paths) prepareRegistryUpgrade(home string) error {
+	if _, err := os.Stat(filepath.Join(p.data, "remote", "agent.lock")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	rec, err := p.store.Load()
+	if err != nil || rec.Schema == registry.CurrentSchema {
+		return err
+	}
+	return p.prepareAgent(home, false)
+}
+
+func (p paths) prepareAgent(home string, configureRoutes bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -67,10 +80,10 @@ func (p paths) prepareAgent(home string) error {
 		if err != nil {
 			return err
 		}
-		if rec.Active == nil || rec.Pending != nil {
+		if configureRoutes && (rec.Active == nil || rec.Pending != nil) {
 			return errors.New("finish jarvis install before connecting environments")
 		}
-		if err = installExecutable(exe, filepath.Join(p.bin, "jarvis")); err != nil {
+		if err = installExecutable(exe, filepath.Join(p.bin, "jarvis")); err != nil || !configureRoutes {
 			return err
 		}
 		dir := filepath.Join(p.data, "remote")
@@ -159,7 +172,7 @@ func (p paths) remoteCommand(home string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err = p.prepareAgent(home); err != nil {
+	if err = p.prepareAgent(home, true); err != nil {
 		return err
 	}
 	if c.Action == "connect" {

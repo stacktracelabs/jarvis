@@ -209,18 +209,9 @@ func installFnm(dataDir, binDir string) (string, error) {
 	return fnm, nil
 }
 
-// Ensure is called under the install/registry lock and always runs as the
-// developer, including downloads, fnm commands, and profile updates.
-func Ensure(dataDir, binDir, phpBin string) error {
-	for _, path := range []string{dataDir, binDir, phpBin} {
-		if !filepath.IsAbs(path) {
-			return fmt.Errorf("expected an absolute toolchain path, got %q", path)
-		}
-	}
-	for _, dir := range []string{dataDir, binDir} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return err
-		}
+func EnsureComposer(dataDir, phpBin string) error {
+	if !filepath.IsAbs(phpBin) {
+		return fmt.Errorf("missing absolute path for selected PHP interpreter: %q", phpBin)
 	}
 	phar := filepath.Join(dataDir, "composer.phar")
 	if _, err := cached(phar, composerURL, composerHash, 8<<20); err != nil {
@@ -233,12 +224,19 @@ func Ensure(dataDir, binDir, phpBin string) error {
 	if !strings.HasPrefix(out, "Composer version 2.") {
 		return fmt.Errorf("unexpected Composer version: %s", out)
 	}
-	fnm, err := installFnm(dataDir, binDir)
+	return nil
+}
+
+func EnsureNode(dataDir, binDir string) (Fnm, error) {
+	if err := os.MkdirAll(binDir, 0700); err != nil {
+		return Fnm{}, err
+	}
+	fnm, err := resolveFnm(dataDir, binDir)
 	if err != nil {
-		return fmt.Errorf("fnm: %w", err)
+		return Fnm{}, fmt.Errorf("fnm: %w", err)
 	}
 	if err := ensureNode(dataDir, fnm); err != nil {
-		return fmt.Errorf("Node: %w", err)
+		return Fnm{}, fmt.Errorf("Node: %w", err)
 	}
-	return ensureProfiles(dataDir, binDir, phpBin)
+	return fnm, nil
 }

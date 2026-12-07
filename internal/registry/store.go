@@ -13,12 +13,13 @@ import (
 
 // Request identifies an interrupted command across CLI invocations.
 type Request struct {
-	Action  string `json:"action"`
-	Dev     bool   `json:"dev,omitempty"`
-	Project string `json:"project,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Root    string `json:"root,omitempty"`
-	Version string `json:"version,omitempty"`
+	Action    string `json:"action"`
+	Component string `json:"component,omitempty"`
+	Dev       bool   `json:"dev,omitempty"`
+	Project   string `json:"project,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Root      string `json:"root,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 type Pending struct {
@@ -38,6 +39,8 @@ type Record struct {
 }
 
 type Store struct{ Dir string }
+
+const CurrentSchema = 2
 
 func (s Store) Lock() (*os.File, error) {
 	if err := os.MkdirAll(s.Dir, 0700); err != nil {
@@ -64,7 +67,7 @@ func (s Store) Load() (Record, error) {
 	path := filepath.Join(s.Dir, "registry.json")
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Record{Schema: 1}, nil
+		return Record{Schema: CurrentSchema}, nil
 	}
 	if err != nil {
 		return Record{}, err
@@ -78,6 +81,15 @@ func (s Store) Load() (Record, error) {
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return Record{}, fmt.Errorf("unexpected trailing data in %s", path)
 	}
+	// Version 1 installed Node on every full install, including pending ones.
+	if r.Schema == 1 {
+		if r.Active != nil {
+			r.Active.Components = []string{"node"}
+		}
+		if r.Pending != nil {
+			r.Pending.Desired.Components = []string{"node"}
+		}
+	}
 	if err := r.validate(); err != nil {
 		return Record{}, fmt.Errorf("invalid %s: %w", path, err)
 	}
@@ -85,7 +97,7 @@ func (s Store) Load() (Record, error) {
 }
 
 func (r Record) validate() error {
-	if r.Schema != 1 {
+	if r.Schema != 1 && r.Schema != CurrentSchema {
 		return fmt.Errorf("unsupported schema %d", r.Schema)
 	}
 	if r.Active == nil && r.Pending == nil {
@@ -101,7 +113,7 @@ func (r Record) validate() error {
 			return fmt.Errorf("missing pending operation")
 		}
 		switch r.Pending.Reconcile {
-		case "install", "php install", "routes":
+		case "install", "php install", "components", "routes":
 		default:
 			return fmt.Errorf("invalid pending reconciliation %q", r.Pending.Reconcile)
 		}
@@ -115,6 +127,7 @@ func (s Store) Save(r Record) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
+	r.Schema = CurrentSchema
 	f, err := os.CreateTemp(s.Dir, ".registry-*")
 	if err != nil {
 		return err

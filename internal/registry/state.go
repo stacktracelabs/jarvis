@@ -20,16 +20,18 @@ type Site struct {
 }
 
 type State struct {
-	Default  string   `json:"default_php"`
-	Versions []string `json:"installed_php"`
-	Sites    []Site   `json:"sites"`
+	Default    string   `json:"default_php"`
+	Versions   []string `json:"installed_php"`
+	Sites      []Site   `json:"sites"`
+	Components []string `json:"components"`
 }
 
-func Initial() State { return State{Default: "8.5", Versions: []string{"8.5"}} }
+func Initial() State { return State{Default: "8.5", Versions: []string{"8.5"}, Components: []string{}} }
 
 func (s State) Clone() State {
 	s.Sites = slices.Clone(s.Sites)
 	s.Versions = slices.Clone(s.Versions)
+	s.Components = slices.Clone(s.Components)
 	return s
 }
 
@@ -74,7 +76,22 @@ func contains(parent, path string) bool {
 
 func Supported(version string) bool { return version == "8.4" || version == "8.5" }
 
+func CheckComponent(name string) error {
+	if name != "node" {
+		return fmt.Errorf("unknown component %q; available: node", name)
+	}
+	return nil
+}
+
 func (s State) Validate() error {
+	for i, name := range s.Components {
+		if err := CheckComponent(name); err != nil {
+			return err
+		}
+		if slices.Contains(s.Components[:i], name) {
+			return fmt.Errorf("duplicate component %q", name)
+		}
+	}
 	if !slices.Contains(s.Versions, s.Default) {
 		return fmt.Errorf("default PHP %q is not installed", s.Default)
 	}

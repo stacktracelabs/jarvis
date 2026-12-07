@@ -16,7 +16,13 @@ The script installs `jarvis` in `~/.local/bin`. Open a new terminal, or run `exp
 jarvis install
 ```
 
-Jarvis sets up PHP 8.5, Composer, Nginx, and Node.js LTS with fnm and npm. It asks for `sudo` when it needs to configure system services. Open a fresh terminal to use the installed tools. You can rerun `jarvis install` to repair the environment.
+Jarvis sets up PHP 8.5, Composer, Nginx, local DNS, and HTTPS. It asks for `sudo` when it needs to configure system services. Open a fresh terminal to use the installed tools.
+
+On the first install in a terminal, Jarvis asks whether to include Node.js LTS, npm, and fnm. Press Enter for the PHP stack alone. When setting up a new environment from a script, `jarvis install` with noninteractive input installs the PHP stack. Use `jarvis install --with node` to include Node.
+
+To add Node to an existing environment, run `jarvis add node` and open a fresh terminal. Running `jarvis install` again repairs the stack and the components you selected. Environments created with a version that bundled Node keep it and their selected Node version on upgrade.
+
+If you already use fnm, Jarvis reuses its executable and Node directory. It adds the selected Node.js LTS if missing and keeps your existing default. If fnm is absent, Jarvis installs its own copy.
 
 ## Open a project in your browser
 
@@ -36,7 +42,7 @@ Use `jarvis sites` to list your sites, their URLs, and their PHP versions. Run `
 
 ## Use Vite and Reverb
 
-Run `npm run dev` in the linked project. The Laravel Vite plugin discovers the site's TLS certificate using the project directory name. If the site has a different name, set the hostname in your existing Laravel plugin options.
+With Node installed, run `npm run dev` in the linked project. The Laravel Vite plugin discovers the site's TLS certificate using the project directory name. If the site has a different name, set the hostname in your existing Laravel plugin options.
 
 ```js
 laravel({ input: ['resources/js/app.js'], detectTls: 'shop.test' })
@@ -69,7 +75,16 @@ To remove a saved connection from the Mac and free its site names, run `jarvis d
 
 Remote access starts off. To stop incoming connections, run `jarvis remote disable` on the server. To pair another client, run `jarvis remote enable` again for a fresh code. You can choose a different listening port by supplying an address such as `192.168.1.20:8443`.
 
-## Use a different PHP version
+## Run PHP and Composer
+
+Run Artisan and Composer from your project directory with the same PHP version that serves the site.
+
+```sh
+jarvis php artisan migrate:status
+jarvis composer install
+```
+
+Both commands keep your working directory and accept the usual PHP or Composer arguments. Inside a linked project's subdirectories they use that project's PHP version. Outside linked projects they use the default.
 
 If one project needs PHP 8.4, install that version once. Then select it for the project with `jarvis php use`.
 
@@ -77,7 +92,7 @@ If one project needs PHP 8.4, install that version once. Then select it for the 
 jarvis php install 8.4
 cd ~/code/shop
 jarvis php use 8.4
-php --version
+jarvis php --version
 ```
 
 Web requests to `shop.test` now use PHP 8.4. So do `php`, Artisan, and Composer commands you run inside the project directory. To change the default for projects without a pinned version, run `jarvis php default 8.4`.

@@ -162,3 +162,6 @@ func EnsurePackages(versions []string) error {
 	}
 	return nil
 }
+
+// The standalone Node distribution has no additional Homebrew dependencies.
+func EnsureNodePackages() error { return nil }

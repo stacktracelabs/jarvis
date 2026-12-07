@@ -106,8 +106,7 @@ func phpPPA() error {
 }
 
 func EnsurePackages(versions []string) error {
-	// Official Node LTS binaries use libatomic on Ubuntu ARM64.
-	packages := []string{"nginx", "dnsmasq-base", "systemd-resolved", "ca-certificates", "libnss3-tools", "curl", "unzip", "git", "libatomic1", "lsof"}
+	packages := []string{"nginx", "dnsmasq-base", "systemd-resolved", "ca-certificates", "libnss3-tools", "curl", "unzip", "git", "lsof"}
 	for _, version := range versions {
 		if !registry.Supported(version) {
 			return fmt.Errorf("unsupported PHP branch %q", version)
@@ -150,6 +149,18 @@ func EnsurePackages(versions []string) error {
 			}
 		}
 	}
+	return installDebs(missing, repair)
+}
+
+func EnsureNodePackages() error {
+	// Official Node LTS binaries use libatomic on Ubuntu ARM64.
+	if debInstalled("libatomic1") {
+		return nil
+	}
+	return installDebs([]string{"libatomic1"}, nil)
+}
+
+func installDebs(missing, repair []string) error {
 	apt := func(args ...string) error {
 		return privileged(os.Stdin, "/usr/bin/env", append([]string{"DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=180"}, args...)...)
 	}

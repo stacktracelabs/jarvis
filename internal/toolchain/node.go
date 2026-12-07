@@ -146,19 +146,34 @@ func checkNode(dir, fnm, base, version string) error {
 	return nil
 }
 
-func ensureNode(dir, fnm string) error {
+func ensureNode(dir string, fnm Fnm) error {
 	version, err := selectedNode(dir)
 	if err != nil {
 		return err
 	}
-	base := filepath.Join(dir, "fnm")
-	if err := checkNode(dir, fnm, base, version); err != nil {
-		if err := installNode(dir, fnm, base, version); err != nil {
+	base := fnm.Dir
+	if err := checkNode(dir, fnm.Executable, base, version); err != nil {
+		if fnm.external {
+			path := filepath.Join(base, "node-versions", version)
+			if _, statErr := os.Lstat(path); statErr == nil {
+				return fmt.Errorf("repair the existing Node installation at %s: %w", path, err)
+			} else if !errors.Is(statErr, os.ErrNotExist) {
+				return statErr
+			}
+		}
+		if err := installNode(dir, fnm, version); err != nil {
 			return err
 		}
 	}
 	want := filepath.Join(base, "node-versions", version, "installation")
-	alias, err := filepath.EvalSymlinks(filepath.Join(base, "aliases", "default"))
+	defaultAlias := filepath.Join(base, "aliases", "default")
+	if fnm.external {
+		// The developer chooses the default in an existing fnm store.
+		if _, err := os.Lstat(defaultAlias); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	alias, err := filepath.EvalSymlinks(defaultAlias)
 	if err == nil {
 		a, e1 := os.Stat(alias)
 		b, e2 := os.Stat(want)
@@ -166,11 +181,11 @@ func ensureNode(dir, fnm string) error {
 			return nil
 		}
 	}
-	_, err = run(dir, fnm, nil, "--fnm-dir", base, "default", version)
+	_, err = run(dir, fnm.Executable, nil, "--fnm-dir", base, "default", version)
 	return err
 }
 
-func installNode(dir, fnm, base, version string) error {
+func installNode(dir string, fnm Fnm, version string) error {
 	fmt.Fprintln(os.Stderr, "Installing Node", version, "with fnm")
 	name := "node-" + version + "-" + runtime.GOOS + "-" + nodeArch() + ".tar.gz"
 	manifest, err := fetch(nodeDist+"/"+version+"/SHASUMS256.txt", 2<<20)
@@ -189,11 +204,6 @@ func installNode(dir, fnm, base, version string) error {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 
-	stage, err := os.MkdirTemp(dir, ".node-install-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
 	// fnm accepts a dist mirror URL and has no local-archive option. Offer
 	// only the verified official archive on a transient loopback socket.
 	// fnm owns extraction, architecture handling and its installation layout.
@@ -211,26 +221,36 @@ func installNode(dir, fnm, base, version string) error {
 	go server.Serve(l)
 	defer server.Close()
 	env := []string{"NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1", "FNM_COREPACK_ENABLED=false"}
-	_, err = run(dir, fnm, env, "--fnm-dir", stage, "--arch", nodeArch(), "--node-dist-mirror", "http://"+l.Addr().String(), "install", version, "--progress", "never")
-	if err != nil {
-		return err
-	}
-	if err := checkNode(dir, fnm, stage, version); err != nil {
-		return err
-	}
-
-	destDir := filepath.Join(base, "node-versions")
+	// Stage on the store's filesystem so publishing also works with a custom FNM_DIR.
+	destDir := filepath.Join(fnm.Dir, "node-versions")
 	if err := os.MkdirAll(destDir, 0700); err != nil {
 		return err
 	}
+	stage, err := os.MkdirTemp(fnm.Dir, ".node-install-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	_, err = run(dir, fnm.Executable, env, "--fnm-dir", stage, "--arch", nodeArch(), "--node-dist-mirror", "http://"+l.Addr().String(), "install", version, "--progress", "never")
+	if err != nil {
+		return err
+	}
+	if err := checkNode(dir, fnm.Executable, stage, version); err != nil {
+		return err
+	}
+
 	dest := filepath.Join(destDir, version)
+	ready := filepath.Join(stage, "node-versions", version)
+	if fnm.external {
+		return os.Rename(ready, dest)
+	}
 	prior := filepath.Join(stage, "previous")
 	err = os.Rename(dest, prior)
 	existing := err == nil
 	if !existing && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(filepath.Join(stage, "node-versions", version), dest); err != nil {
+	if err := os.Rename(ready, dest); err != nil {
 		if existing {
 			if rollback := os.Rename(prior, dest); rollback != nil {
 				return errors.Join(err, rollback)

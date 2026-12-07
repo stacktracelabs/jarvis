@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"debug/buildinfo"
@@ -8,13 +9,39 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"jarvis/internal/host"
 	"jarvis/internal/pki"
 	"jarvis/internal/registry"
 	"jarvis/internal/toolchain"
 )
+
+func firstInstallComponent() (string, error) {
+	stty := exec.Command("stty", "-g")
+	stty.Stdin = os.Stdin
+	if stty.Run() != nil {
+		return "", nil
+	}
+	in := bufio.NewReader(os.Stdin)
+	for {
+		fmt.Fprint(os.Stderr, "Install Node.js LTS with npm and fnm? [y/N] ")
+		line, err := in.ReadString('\n')
+		if err != nil {
+			return "", fmt.Errorf("read component choice: %w", err)
+		}
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case "y", "yes":
+			return "node", nil
+		case "", "n", "no":
+			return "", nil
+		}
+		fmt.Fprintln(os.Stderr, "Enter y or n.")
+	}
+}
 
 func (p paths) installCLI() error {
 	lock, err := p.store.Lock()
@@ -55,13 +82,29 @@ func (p paths) reconcile(action string, s registry.State) error {
 	if err := os.MkdirAll(p.data, 0700); err != nil {
 		return err
 	}
+	php := host.PHPBinary(s.Default)
 	if action == "install" {
-		php := host.PHPBinary(s.Default)
-		if !filepath.IsAbs(php) {
-			return fmt.Errorf("missing absolute path for PHP %s: %q", s.Default, php)
+		if err := toolchain.EnsureComposer(p.data, php); err != nil {
+			return fmt.Errorf("prepare Composer: %w", err)
 		}
-		if err := toolchain.Ensure(p.data, p.bin, php); err != nil {
-			return fmt.Errorf("prepare Composer and Node: %w", err)
+	}
+	if action == "install" || action == "components" {
+		var fnm toolchain.Fnm
+		if slices.Contains(s.Components, "node") {
+			if err := host.EnsureNodePackages(); err != nil {
+				return fmt.Errorf("install Node prerequisites: %w", err)
+			}
+			var err error
+			fnm, err = toolchain.EnsureNode(p.data, p.bin)
+			if err != nil {
+				return err
+			}
+		}
+		if err := toolchain.EnsureProfiles(p.data, p.bin, php, fnm); err != nil {
+			return err
+		}
+		if action == "components" {
+			return nil
 		}
 	}
 	ca, err := pki.EnsureAuthority(p.data)

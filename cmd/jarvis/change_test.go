@@ -17,7 +17,7 @@ func fail(string, registry.State) error    { return errors.New("injected reconci
 
 func mustChange(t *testing.T, s registry.Store, r registry.Request) {
 	t.Helper()
-	if _, err := change(s, r, succeed); err != nil {
+	if _, err := change(s, r, succeed, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -30,7 +30,7 @@ func TestFailedLinkKeepsActiveUntilRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := registry.Request{Action: "link", Project: dir, Name: "shop", Root: "."}
-	if _, err := change(s, req, fail); err == nil {
+	if _, err := change(s, req, fail, nil); err == nil {
 		t.Fatal("injected failure lost")
 	}
 	r, err := s.Load()
@@ -42,7 +42,7 @@ func TestFailedLinkKeepsActiveUntilRecovery(t *testing.T) {
 	}
 	other := req
 	other.Project = t.TempDir()
-	if _, err := change(s, other, succeed); err == nil {
+	if _, err := change(s, other, succeed, nil); err == nil {
 		t.Fatal("unrelated link replaced pending registration")
 	}
 	res, err := change(s, req, func(mode string, _ registry.State) error {
@@ -50,14 +50,14 @@ func TestFailedLinkKeepsActiveUntilRecovery(t *testing.T) {
 			t.Fatalf("link recovery unnecessarily invoked %q", mode)
 		}
 		return nil
-	})
+	}, nil)
 	if err != nil || res != "https://shop.test" {
 		t.Fatal(res, err)
 	}
-	if _, err := change(s, other, succeed); err == nil || !strings.Contains(err.Error(), dir) {
+	if _, err := change(s, other, succeed, nil); err == nil || !strings.Contains(err.Error(), dir) {
 		t.Fatalf("expected collision naming existing owner, got %v", err)
 	}
-	if _, err := change(s, registry.Request{Action: "unlink", Name: "shop"}, fail); err == nil {
+	if _, err := change(s, registry.Request{Action: "unlink", Name: "shop"}, fail, nil); err == nil {
 		t.Fatal("unlink failure lost")
 	}
 	r, err = s.Load()
@@ -75,11 +75,11 @@ func TestUnlinkDuringRecoveryRetainsPendingPackageInstall(t *testing.T) {
 	s := registry.Store{Dir: t.TempDir()}
 	mustChange(t, s, registry.Request{Action: "install"})
 	mustChange(t, s, registry.Request{Action: "link", Project: t.TempDir(), Name: "old", Root: "."})
-	if _, err := change(s, registry.Request{Action: "php install", Version: "8.4"}, fail); err == nil {
+	if _, err := change(s, registry.Request{Action: "php install", Version: "8.4"}, fail, nil); err == nil {
 		t.Fatal("expected failure")
 	}
 	req := registry.Request{Action: "unlink", Name: "old"}
-	if _, err := change(s, req, fail); err == nil {
+	if _, err := change(s, req, fail, nil); err == nil {
 		t.Fatal("expected failure")
 	}
 	_, err := change(s, req, func(mode string, state registry.State) error {
@@ -87,7 +87,7 @@ func TestUnlinkDuringRecoveryRetainsPendingPackageInstall(t *testing.T) {
 			t.Fatalf("lost pending changes: %q %#v", mode, state)
 		}
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestConcurrentLinksBothSurvive(t *testing.T) {
 	for _, name := range []string{"one", "two"} {
 		req := registry.Request{Action: "link", Project: t.TempDir(), Name: name, Root: "."}
 		wg.Add(1)
-		go func() { defer wg.Done(); _, err := change(s, req, succeed); errs <- err }()
+		go func() { defer wg.Done(); _, err := change(s, req, succeed, nil); errs <- err }()
 	}
 	wg.Wait()
 	close(errs)
@@ -174,6 +174,33 @@ func TestDispatchPreservesArguments(t *testing.T) {
 	}
 }
 
+func TestProjectToolCommandsAndPHPManagement(t *testing.T) {
+	for _, tc := range []struct {
+		args   []string
+		action string
+	}{
+		{[]string{"php"}, "php"},
+		{[]string{"php", "--help"}, "php"},
+		{[]string{"php", "artisan", "list"}, "php"},
+		{[]string{"php", "./install", "8.4"}, "php"},
+		{[]string{"composer"}, "composer"},
+		{[]string{"composer", "install", "--no-dev"}, "composer"},
+		{[]string{"php", "install", "8.4"}, "php install"},
+		{[]string{"php", "default", "8.5"}, "php default"},
+		{[]string{"php", "use", "8.4"}, "php use"},
+	} {
+		req, err := parse(tc.args)
+		if err != nil || req.Action != tc.action {
+			t.Errorf("%q: got %q, %v; want %q", tc.args, req.Action, err, tc.action)
+		}
+	}
+	for _, args := range [][]string{{"php", "use"}, {"php", "install", "8.3"}} {
+		if _, err := parse(args); err == nil {
+			t.Errorf("expected an error for %q", args)
+		}
+	}
+}
+
 func TestDefaultAndPinRemainIndependentAcrossNestedProjects(t *testing.T) {
 	dir, err := registry.Directory(t.TempDir())
 	if err != nil {
@@ -203,7 +230,7 @@ func TestDefaultAndPinRemainIndependentAcrossNestedProjects(t *testing.T) {
 	}
 	req := registry.Request{Action: "unlink", Project: child}
 	mustChange(t, s, req)
-	if _, err := change(s, req, succeed); err == nil {
+	if _, err := change(s, req, succeed, nil); err == nil {
 		t.Fatal("second unlink should diagnose the unregistered directory")
 	}
 	r, err = s.Load()

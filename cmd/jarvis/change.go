@@ -11,7 +11,7 @@ import (
 
 type reconcileFunc func(action string, state registry.State) error
 
-func change(store registry.Store, req registry.Request, reconcile reconcileFunc) (string, error) {
+func change(store registry.Store, req registry.Request, reconcile reconcileFunc, firstInstallChoice func() (string, error)) (string, error) {
 	lock, err := store.Lock()
 	if err != nil {
 		return "", err
@@ -21,6 +21,12 @@ func change(store registry.Store, req registry.Request, reconcile reconcileFunc)
 	if err != nil {
 		return "", err
 	}
+	if req.Action == "install" && req.Component == "" && r.Active == nil && r.Pending == nil && firstInstallChoice != nil {
+		req.Component, err = firstInstallChoice()
+		if err != nil {
+			return "", err
+		}
+	}
 	desired := registry.Initial()
 	if r.Active != nil {
 		desired = r.Active.Clone()
@@ -28,6 +34,8 @@ func change(store registry.Store, req registry.Request, reconcile reconcileFunc)
 	mode := "routes"
 	if req.Action == "php install" || req.Action == "install" {
 		mode = req.Action
+	} else if req.Action == "add" {
+		mode = "components"
 	}
 	if r.Pending != nil {
 		pending := r.Pending
@@ -38,6 +46,9 @@ func change(store registry.Store, req registry.Request, reconcile reconcileFunc)
 		desired = pending.Desired.Clone()
 		if mode != "install" {
 			mode = pending.Reconcile
+			if removeSite && mode == "components" {
+				mode = "install" // Finish the component and publish the changed web routes.
+			}
 		}
 	} else if r.Active == nil && req.Action != "install" {
 		return "", fmt.Errorf("run jarvis install before %s", req.Action)
@@ -90,7 +101,7 @@ func change(store registry.Store, req registry.Request, reconcile reconcileFunc)
 	if err := reconcile(mode, desired); err != nil {
 		return "", fmt.Errorf("%s: %w (retry the command or run jarvis install)", req.Action, err)
 	}
-	if needsCommit {
+	if needsCommit || r.Schema != registry.CurrentSchema {
 		r.Active, r.Pending = &desired, nil
 		if err := store.Save(r); err != nil {
 			return "", fmt.Errorf("publish active registry after reconciliation: %w", err)
@@ -110,7 +121,10 @@ func unlinkIndex(req registry.Request, s registry.State) int {
 
 func apply(req registry.Request, s *registry.State) (string, error) {
 	switch req.Action {
-	case "install":
+	case "install", "add":
+		if req.Component != "" && !slices.Contains(s.Components, req.Component) {
+			s.Components = append(s.Components, req.Component)
+		}
 	case "link":
 		name, err := s.Link(req.Project, req.Name, req.Root)
 		if err != nil {
@@ -152,6 +166,8 @@ func apply(req registry.Request, s *registry.State) (string, error) {
 
 func completion(req registry.Request, s registry.State) string {
 	switch req.Action {
+	case "add":
+		return fmt.Sprintf("Component %s is ready. Open a new shell to use it.", req.Component)
 	case "link":
 		if i := s.At(req.Project); i >= 0 {
 			return "https://" + s.Sites[i].Name + ".test"

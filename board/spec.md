@@ -4,6 +4,8 @@ Jarvis provides a native Laravel development environment on macOS and Ubuntu, in
 
 ## Phase 1. Standalone development
 
+PHP, Composer, Nginx, DNS, and HTTPS form the base environment. Optional components are selected per environment, beginning with Node.js. Future database services can use the same selection mechanism.
+
 Each machine works independently. A developer or agent links a project directory with one command and receives its HTTPS URL. Each project can use its own PHP version for both web requests and CLI commands. A passkey-enabled application must support registration and sign-in on its stable HTTPS origin. [Scope 01. Local PHP environment](01-local-php-environment.md)
 
 ## Phase 2. Private access to remote Laravel sites
