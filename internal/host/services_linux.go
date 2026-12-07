@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,9 +74,20 @@ const dnsLinkScript = `#!/bin/sh
 set -eu
 device=jarvisdns0
 if [ -e "/sys/class/net/$device" ]; then
-    test "$(cat /sys/class/net/$device/ifalias)" = jarvis-local-test || { echo "Network interface $device already exists and belongs to another service" >&2; exit 1; }
+    alias=$(cat "/sys/class/net/$device/ifalias")
+    if [ "$alias" != jarvis-local-test ]; then
+        # NetworkManager can recreate the dummy interface without its alias after reboot.
+        if [ -z "$alias" ] && /usr/sbin/ip -o link show dev "$device" type dummy | grep -q . &&
+           /usr/sbin/ip -o -4 addr show dev "$device" | grep -Fq ' inet 127.0.0.2/32 '; then
+            /usr/sbin/ip link set dev "$device" alias jarvis-local-test
+        else
+            echo "Network interface $device already exists and belongs to another service" >&2
+            exit 1
+        fi
+    fi
 else
-    /usr/sbin/ip link add name "$device" alias jarvis-local-test type dummy
+    /usr/sbin/ip link add name "$device" type dummy
+    /usr/sbin/ip link set dev "$device" alias jarvis-local-test
 fi
 /usr/sbin/ip addr replace 127.0.0.2/32 scope global dev "$device"
 /usr/sbin/ip link set "$device" up
@@ -114,15 +126,21 @@ func dnsHealthy() bool {
 	return err == nil && len(words) > 0 && words[0] == "127.0.0.1"
 }
 
-func linuxDNS() error {
+func linuxDNS(account, remoteDir string) error {
+	unit := dnsUnit
+	if remoteDir != "" {
+		quote := func(path string) string { return strconv.Quote(strings.ReplaceAll(path, "%", "%%")) }
+		unit = strings.Replace(unit, "--pid-file= ", quote("--pid-file="+filepath.Join(remoteDir, "dns.pid"))+" "+quote("--addn-hosts="+filepath.Join(remoteDir, "hosts"))+" ", 1)
+		unit = strings.Replace(unit, "User=nobody", "User="+account, 1)
+	}
 	if _, err := systemFile(configDir+"/dns-link", []byte(dnsLinkScript)); err != nil {
 		return err
 	}
-	if _, err := ensureUnit("jarvis-dns", dnsUnit); err != nil {
+	if _, err := ensureUnit("jarvis-dns", unit); err != nil {
 		return err
 	}
 	repair := unitState("is-active", "jarvis-dns") && !dnsHealthy()
-	if err := activate("jarvis-dns", dnsLinkScript+dnsUnit, "restart", repair); err != nil {
+	if err := activate("jarvis-dns", dnsLinkScript+unit, "restart", repair); err != nil {
 		return err
 	}
 	for i := 0; i < 8; i++ {
@@ -362,7 +380,7 @@ func Configure(c Config) error {
 	if err := linuxTrust(c.CACert); err != nil {
 		return err
 	}
-	if err := linuxDNS(); err != nil {
+	if err := linuxDNS(account.Username, c.RemoteDir); err != nil {
 		return err
 	}
 	for _, v := range c.Versions {
@@ -372,3 +390,40 @@ func Configure(c Config) error {
 	}
 	return linuxNginx(c, account.Username)
 }
+
+func RemoteService(executable, home, revision string, healthy func() bool) error {
+	u, err := user.Current()
+	if err != nil {
+		return err
+	}
+	if !regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_-]*$`).MatchString(u.Username) {
+		return fmt.Errorf("invalid developer account %q", u.Username)
+	}
+	quote := func(path string) string {
+		return strconv.Quote(strings.NewReplacer("%", "%%", "$", "$$").Replace(path))
+	}
+	unit := fmt.Sprintf(`[Unit]
+Description=Jarvis private environment connections
+After=network.target
+
+[Service]
+Type=exec
+User=%s
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ExecStart=%s remote-agent %s
+NoNewPrivileges=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+`, u.Username, quote(executable), quote(home))
+	changed, err := ensureUnit("jarvis-remote", unit)
+	if err != nil {
+		return err
+	}
+	return activate("jarvis-remote", unit+revision, "restart", changed || !healthy())
+}
+
+func DirectPorts(data, address string) error { return nil } // The service binds the selected address with CAP_NET_BIND_SERVICE.

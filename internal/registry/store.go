@@ -14,6 +14,7 @@ import (
 // Request identifies an interrupted command across CLI invocations.
 type Request struct {
 	Action  string `json:"action"`
+	Dev     bool   `json:"dev,omitempty"`
 	Project string `json:"project,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Root    string `json:"root,omitempty"`

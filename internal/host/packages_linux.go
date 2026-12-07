@@ -107,7 +107,7 @@ func phpPPA() error {
 
 func EnsurePackages(versions []string) error {
 	// Official Node LTS binaries use libatomic on Ubuntu ARM64.
-	packages := []string{"nginx", "dnsmasq-base", "systemd-resolved", "ca-certificates", "libnss3-tools", "curl", "unzip", "git", "libatomic1"}
+	packages := []string{"nginx", "dnsmasq-base", "systemd-resolved", "ca-certificates", "libnss3-tools", "curl", "unzip", "git", "libatomic1", "lsof"}
 	for _, version := range versions {
 		if !registry.Supported(version) {
 			return fmt.Errorf("unsupported PHP branch %q", version)
@@ -127,7 +127,7 @@ func EnsurePackages(versions []string) error {
 	}
 	// A removed executable may still belong to an installed package.
 	var repair []string
-	binaries := map[string]string{"/usr/sbin/nginx": "nginx", "/usr/sbin/dnsmasq": "dnsmasq-base", "/usr/bin/certutil": "libnss3-tools", "/usr/bin/curl": "curl", "/usr/bin/unzip": "unzip", "/usr/bin/git": "git"}
+	binaries := map[string]string{"/usr/bin/lsof": "lsof", "/usr/sbin/nginx": "nginx", "/usr/sbin/dnsmasq": "dnsmasq-base", "/usr/bin/certutil": "libnss3-tools", "/usr/bin/curl": "curl", "/usr/bin/unzip": "unzip", "/usr/bin/git": "git"}
 	for _, v := range versions {
 		binaries[PHPBinary(v)] = "php" + v + "-cli"
 		binaries["/usr/sbin/php-fpm"+v] = "php" + v + "-fpm"

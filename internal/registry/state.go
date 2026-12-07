@@ -12,10 +12,11 @@ import (
 )
 
 type Site struct {
-	Name    string `json:"name"` // A single DNS label.
-	Project string `json:"project"`
-	Root    string `json:"root"`
-	Pin     string `json:"php,omitempty"` // Empty sites inherit the default.
+	Name          string `json:"name"` // A single DNS label.
+	Project       string `json:"project"`
+	Root          string `json:"root"`
+	LegacyDevPort int    `json:"dev_port,omitempty"` // Read older development registries.
+	Pin           string `json:"php,omitempty"`      // Empty sites inherit the default.
 }
 
 type State struct {

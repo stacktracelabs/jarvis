@@ -236,6 +236,11 @@ func Configure(c Config) error {
 		"--keep-in-foreground", "--conf-file=/dev/null", "--pid-file=", "--log-facility=-",
 		"--port=" + dnsPort, "--listen-address=127.0.0.1", "--bind-interfaces", "--no-hosts", "--no-resolv",
 		"--local=/test/", "--address=/test/127.0.0.1"}}
+	if c.RemoteDir != "" {
+		dns.user = u.Username
+		dns.args[3] = "--pid-file=" + filepath.Join(c.RemoteDir, "dns.pid")
+		dns.args = append(dns.args, "--addn-hosts="+filepath.Join(c.RemoteDir, "hosts"))
+	}
 	relays := []macJob{
 		{name: "http", port: "80", user: u.Username, args: []string{"/usr/bin/nc", "-U", httpSocket}},
 		{name: "https", port: "443", user: u.Username, args: []string{"/usr/bin/nc", "-U", httpsSocket}},
@@ -295,6 +300,54 @@ func Configure(c Config) error {
 				return fmt.Errorf("verify HTTPS for %s: %w", s.Name, err)
 			}
 			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	return nil
+}
+
+// launchd owns privileged TCP sockets. The developer's agent terminates TLS.
+func DirectPorts(data, address string) error {
+	u, err := developer()
+	if err != nil {
+		return err
+	}
+	for _, port := range []string{"80", "443"} {
+		job := macJob{name: "lan-" + port, user: u.Username, port: port, address: address, args: []string{"/usr/bin/nc", "-U", filepath.Join(data, "remote", "lan-"+port+".sock")}}
+		if address != "" {
+			probe := func() bool {
+				c, e := net.DialTimeout("tcp", net.JoinHostPort(address, port), time.Second)
+				if e != nil {
+					return false
+				}
+				c.Close()
+				return true
+			}
+			if err = job.ensure(nil, false, probe); err != nil {
+				return err
+			}
+			continue
+		}
+		b, e := os.ReadFile(job.path())
+		if os.IsNotExist(e) {
+			continue
+		}
+		if e != nil {
+			return e
+		}
+		if !bytes.HasPrefix(b, []byte(plistMarker)) {
+			return fmt.Errorf("unmanaged launch daemon at %s", job.path())
+		}
+		status, e := job.status()
+		if e != nil {
+			return e
+		}
+		if status != "" {
+			if e = launchMac("bootout", job.target()); e != nil {
+				return e
+			}
+		}
+		if e = adminMac(nil, "/bin/rm", "--", job.path()); e != nil {
+			return e
 		}
 	}
 	return nil

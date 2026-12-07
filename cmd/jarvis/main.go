@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"jarvis/internal/host"
 	"jarvis/internal/registry"
+	"jarvis/internal/remote"
 )
 
 var version = "dev"
@@ -26,6 +28,10 @@ const usage = `Jarvis — a local Laravel development environment for macOS and 
   jarvis php install 8.4|8.5          Install a PHP branch alongside existing branches
   jarvis php default 8.4|8.5          Select the default installed PHP branch
   jarvis php use 8.4|8.5              Select an installed PHP version for this project
+  jarvis remote enable [ip[:port]]    Enable private access and show a pairing code
+  jarvis remote disable               Close incoming connections
+  jarvis connect <ip>:<port>          Pair with another Jarvis environment
+  jarvis disconnect <ip>:<port>       Remove a saved connection and its local routes
   jarvis version                      Show the Jarvis version
   jarvis help                         Show this help
 
@@ -60,6 +66,9 @@ func run(entry string, args []string) error {
 		_, err := fmt.Println("jarvis", version)
 		return err
 	}
+	if !shim && args[0] == "remote-agent" && len(args) == 2 && filepath.IsAbs(args[1]) {
+		return pathsFor(args[1]).remoteCommand(args[1], args)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -85,6 +94,14 @@ func run(entry string, args []string) error {
 		if err != nil {
 			return err
 		}
+		if i := r.Active.At(dir); entry == "php" && i >= 0 && len(args) >= 2 && filepath.Base(args[0]) == "artisan" && args[1] == "reverb:start" {
+			if _, explicit := os.LookupEnv("REVERB_SERVER_HOST"); !explicit {
+				os.Setenv("REVERB_SERVER_HOST", "127.0.0.1")
+			}
+			if err := remote.RecordReverb(p.data, r.Active.Sites[i]); err != nil {
+				return err
+			}
+		}
 		if err := syscall.Exec(php, argv, os.Environ()); err != nil {
 			return fmt.Errorf("execute %q: %w (run jarvis install to repair PHP)", php, err)
 		}
@@ -98,7 +115,10 @@ func run(entry string, args []string) error {
 		if r.Pending != nil {
 			fmt.Fprintf(os.Stderr, "Pending %q operation. Run jarvis install to finish it.\n", r.Pending.Request.Action)
 		}
-		return listSites(os.Stdout, r.Active)
+		return p.listEnvironments(os.Stdout, r.Active)
+	}
+	if args[0] == "remote" || args[0] == "connect" || args[0] == "disconnect" {
+		return p.remoteCommand(home, args)
 	}
 	req, err := parse(args)
 	if err != nil {
@@ -118,6 +138,31 @@ func run(entry string, args []string) error {
 	}
 	result, err := change(p.store, req, p.reconcile)
 	if err == nil {
+		if req.Action == "install" {
+			if _, statErr := os.Stat(filepath.Join(p.data, "remote")); statErr == nil {
+				state, e := remote.Load(p.store)
+				if e != nil {
+					return e
+				}
+				ip := ""
+				if state.Listen != "" {
+					ap, e := netip.ParseAddrPort(state.Listen)
+					if e != nil {
+						return e
+					}
+					ip = ap.Addr().String()
+				}
+				if e = host.DirectPorts(p.data, ip); e != nil {
+					return e
+				}
+				if err = p.startAgent(home); err != nil {
+					return err
+				}
+				if _, err = remote.Call(p.data, remote.Command{Action: "reload"}); err != nil {
+					return err
+				}
+			}
+		}
 		fmt.Println(result)
 	}
 	return err

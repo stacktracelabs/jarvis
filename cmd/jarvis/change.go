@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"jarvis/internal/registry"
+	"jarvis/internal/remote"
 )
 
 type reconcileFunc func(action string, state registry.State) error
@@ -53,6 +54,20 @@ func change(store registry.Store, req registry.Request, reconcile reconcileFunc)
 		if err != nil {
 			return "", err
 		}
+	}
+	if req.Action == "link" {
+		routes, err := remote.Load(store)
+		if err != nil {
+			return "", err
+		}
+		for _, site := range desired.Sites {
+			if owner := routes.Owners[site.Name]; owner != "" {
+				return "", fmt.Errorf("%s.test is already served by %s; choose another site name", site.Name, owner)
+			}
+		}
+	}
+	for i := range desired.Sites {
+		desired.Sites[i].LegacyDevPort = 0
 	}
 	if err := desired.Validate(); err != nil {
 		return "", err

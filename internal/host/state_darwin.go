@@ -132,7 +132,58 @@ func ensureMacRuntime(u *user.User) error {
 	return nil
 }
 
-func macTrust(path string) error {
+// PHP uses Homebrew OpenSSL. Refresh its system-derived CA bundle when TLS trust changes.
+func syncBrewTrust(path string, present bool) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	matches := func() bool {
+		bundle, err := os.ReadFile(filepath.Join(brewPrefix(), "etc", "ca-certificates", "cert.pem"))
+		return err == nil && bytes.Contains(bundle, bytes.TrimSpace(data)) == present
+	}
+	if matches() {
+		return nil
+	}
+	u, err := developer()
+	if err != nil {
+		return err
+	}
+	if err = runMac(brewCommand(u, filepath.Join(brewPrefix(), "bin", "brew"), "postinstall", "ca-certificates")); err != nil {
+		return err
+	}
+	if !matches() {
+		return fmt.Errorf("Homebrew TLS trust bundle does not reflect the keychain entry for %s", path)
+	}
+	return nil
+}
+func macTrust(path string) error { return macTrustAt(path, macDB+"/authority.pem") }
+func PeerTrust(path, id string, remove bool) error {
+	ca := macDB + "/peer-" + id + ".pem"
+	if !remove {
+		return macTrustAt(path, ca)
+	}
+	if _, err := os.Stat(ca); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	const keychain = "/Library/Keychains/System.keychain"
+	out, err := exec.Command("/usr/bin/security", "find-certificate", "-a", "-Z", keychain).Output()
+	if err != nil {
+		return err
+	}
+	if strings.Contains(strings.ToUpper(string(out)), strings.ToUpper(id)) {
+		if err := adminMac(nil, "/usr/bin/security", "delete-certificate", "-t", "-Z", id, keychain); err != nil {
+			return err
+		}
+	}
+	if err := syncBrewTrust(path, false); err != nil {
+		return err
+	}
+	return adminMac(nil, "/bin/rm", "--", ca)
+}
+func macTrustAt(path, ca string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -148,7 +199,7 @@ func macTrust(path string) error {
 	if !cert.IsCA || cert.CheckSignatureFrom(cert) != nil {
 		return fmt.Errorf("expected a self-signed CA at %s", path)
 	}
-	const ca = macDB + "/authority.pem"
+
 	if _, err := putRootFile(ca, pem.EncodeToMemory(block), nil); err != nil {
 		return fmt.Errorf("verify machine CA identity: %w", err)
 	}
@@ -201,7 +252,7 @@ func macTrust(path string) error {
 		return false
 	}
 	if trusted() {
-		return nil
+		return syncBrewTrust(path, true)
 	}
 	if err := adminMac(nil, "/usr/bin/security", "add-trusted-cert", "-d", "-r", "trustRoot", "-p", "ssl", "-k", keychain, ca); err != nil {
 		return err
@@ -210,7 +261,7 @@ func macTrust(path string) error {
 		return fmt.Errorf("macOS admin TLS trust entry missing for %s", ca)
 	}
 	fmt.Fprintln(os.Stderr, "Trusted development CA in the system keychain")
-	return nil
+	return syncBrewTrust(path, true)
 }
 
 func writeMacFile(path string, data []byte) (bool, error) {

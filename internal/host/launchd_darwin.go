@@ -18,6 +18,7 @@ const plistMarker = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Jarvis man
 type macJob struct {
 	name, user string
 	args       []string
+	address    string
 	port       string // launchd accepts each connection and passes it to stdin/stdout.
 }
 
@@ -50,7 +51,11 @@ func (j macJob) plist() []byte {
 	} else {
 		key("inetdCompatibility", "<dict><key>Wait</key><false/></dict>")
 		b.WriteString("<key>Sockets</key><dict><key>Listeners</key><array>\n")
-		for _, addr := range []string{"127.0.0.1", "::1"} {
+		addresses := []string{"127.0.0.1", "::1"}
+		if j.address != "" {
+			addresses = []string{j.address}
+		}
+		for _, addr := range addresses {
 			b.WriteString("<dict>\n")
 			key("SockNodeName", plistString(addr))
 			key("SockServiceName", plistString(j.port))
@@ -201,4 +206,13 @@ func (j macJob) checkPort(proto, port string) error {
 		}
 	}
 	return nil
+}
+
+func RemoteService(executable, home, revision string, healthy func() bool) error {
+	u, err := developer()
+	if err != nil {
+		return err
+	}
+	job := macJob{name: "remote", user: u.Username, args: []string{executable, "remote-agent", home}}
+	return job.ensure([]byte(revision), false, healthy)
 }

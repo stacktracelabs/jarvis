@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,8 +117,15 @@ func newCertificate(fqdn string, ca *authority, now time.Time) ([]byte, []byte, 
 	}
 	parent, signer := t, key
 	if ca == nil {
-		t.Subject.CommonName = "Jarvis Local Development CA"
+		t.Subject.CommonName = "Jarvis Development CA " + serial.Text(16)
 		t.IsCA, t.MaxPathLenZero = true, true
+		t.PermittedDNSDomainsCritical = true
+		t.PermittedDNSDomains = []string{".test"}
+		for _, cidr := range []string{"0.0.0.0/0", "::/0"} {
+			_, network, _ := net.ParseCIDR(cidr)
+			t.ExcludedIPRanges = append(t.ExcludedIPRanges, network)
+		}
+		t.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 		t.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
 		t.NotAfter = now.AddDate(10, 0, 0)
 	} else {

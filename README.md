@@ -34,6 +34,41 @@ To choose a hostname yourself, use `jarvis link shop-preview` for `https://shop-
 
 Use `jarvis sites` to list your sites, their URLs, and their PHP versions. Run `jarvis unlink` from the project root to stop serving it, or `jarvis unlink shop-preview` from any directory.
 
+## Use Vite and Reverb
+
+Run `npm run dev` in the linked project. The Laravel Vite plugin discovers the site's TLS certificate using the project directory name. If the site has a different name, set the hostname in your existing Laravel plugin options.
+
+```js
+laravel({ input: ['resources/js/app.js'], detectTls: 'shop.test' })
+```
+
+Vite chooses its next free port and the plugin writes the address to `public/hot`, for example `https://shop.test:5174`. Assets and hot updates use that address both locally and from a connected machine.
+
+For Laravel Reverb, set `REVERB_HOST=shop.test`, `REVERB_SCHEME=https`, and `REVERB_PORT=8080` in your project's environment. Use the same port for `REVERB_SERVER_PORT`. Laravel's standard Echo configuration reads the corresponding `VITE_REVERB_*` values. Start the server from the project root with `php artisan reverb:start`. For a second Reverb process on the same machine, choose an unused port for that project.
+
+## Open sites from another machine
+
+Install Jarvis and run `jarvis install` on both machines. On the machine serving the projects, enable access on an IP address your Mac can reach over your LAN or VPN.
+
+```sh
+jarvis remote enable
+```
+
+Choose the interface and IP from the menu. For a script, you can pass the IP directly, for example `jarvis remote enable 192.168.1.20`. Jarvis prints a connection command and a single-use code valid for ten minutes. On the Mac, run the printed command and paste the code at the prompt.
+
+```sh
+jarvis connect 192.168.1.20:7443
+jarvis sites
+```
+
+If macOS asks for Local Network access, allow Jarvis to connect and repeat the command if the first attempt ended. Open the site's usual URL, such as `https://shop.test`, in your browser. The Mac resolves the hostname to the selected server IP and trusts that environment’s development authority for `.test`. The browser connects to the server on the web, Vite, or Reverb port shown in the URL. Devices that can reach the selected address can also reach the published sites and their development ports. Pairing controls site discovery and trust. Laravel and its databases run on the machine where you linked the site.
+
+Jarvis reconnects automatically and picks up changes made with `jarvis link` and `jarvis unlink`. You can connect to several environments. If two advertise the same hostname, `jarvis sites` shows the conflict and the established site keeps its URL, including while its server is offline.
+
+To remove a saved connection from the Mac and free its site names, run `jarvis disconnect 192.168.1.20:7443`.
+
+Remote access starts off. To stop incoming connections, run `jarvis remote disable` on the server. To pair another client, run `jarvis remote enable` again for a fresh code. You can choose a different listening port by supplying an address such as `192.168.1.20:8443`.
+
 ## Use a different PHP version
 
 If one project needs PHP 8.4, install that version once. Then select it for the project with `jarvis php use`.

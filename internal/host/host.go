@@ -13,7 +13,8 @@ type Site struct {
 // Config contains the complete desired configuration for this developer's stack.
 // Versions contains every installed PHP branch, including branches without sites.
 type Config struct {
-	Versions []string
-	Sites    []Site
-	CACert   string
+	Versions  []string
+	Sites     []Site
+	CACert    string
+	RemoteDir string
 }

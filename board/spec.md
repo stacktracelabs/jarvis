@@ -8,10 +8,8 @@ Each machine works independently. A developer or agent links a project directory
 
 ## Phase 2. Private access to remote Laravel sites
 
-A developer enables remote access on a server and pairs a Mac using the server's IP address and a one-time code. The same workflow works on a LAN or over WireGuard. The Mac can connect to several servers at once and open their Laravel sites at their usual HTTPS addresses. Each authenticated Jarvis tunnel carries site updates and web traffic. [Scope 02. Remote Laravel sites](02-remote-laravel-sites.md)
+A developer enables remote access on a server and pairs a Mac using the server's IP address and a one-time code. The same workflow works on a LAN or over WireGuard. The Mac can connect to several servers at once and open their Laravel sites at their usual HTTPS addresses. Paired environments exchange site names and a development trust anchor. The browser connects directly to the selected server IP on the port in the URL. [Scope 02. Remote Laravel sites](02-remote-laravel-sites.md)
 
-## Later milestones. Vite and Reverb
+## Phase 3. Daily Laravel development
 
-Vite is the next milestone. Jarvis allocates internal ports per site and routes asset requests and hot reload connections to that site's Vite server. The developer configures Vite and starts the usual development command. The URL in `public/hot` must work in the browser for both local and remote sites. With two sites running, an edit reloads the matching site's assets.
-
-Reverb uses the site's secure WebSocket route so Echo can receive broadcasts over `wss://`.
+A developer runs Vite and Reverb on the machine hosting each project. Browser assets, hot updates, broadcasts, and passkeys use the site's hostname with the standard HTTPS and development service ports. A local site and a site reached through a paired environment use the same project configuration. [Scope 03. Daily Laravel development](03-daily-laravel-development.md)

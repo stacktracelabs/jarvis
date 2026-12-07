@@ -13,6 +13,12 @@ import (
 )
 
 func linuxTrust(ca string) error {
+	return linuxTrustAt(ca, "/usr/local/share/ca-certificates/jarvis-local.crt", false)
+}
+func PeerTrust(ca, id string, remove bool) error {
+	return linuxTrustAt(ca, "/usr/local/share/ca-certificates/jarvis-peer-"+id+".crt", remove)
+}
+func linuxTrustAt(ca, anchor string, remove bool) error {
 	data, err := os.ReadFile(ca)
 	if err != nil {
 		return err
@@ -28,7 +34,7 @@ func linuxTrust(ca string) error {
 	if !cert.IsCA || cert.CheckSignatureFrom(cert) != nil {
 		return fmt.Errorf("invalid self-signed CA in %s", ca)
 	}
-	const anchor = "/usr/local/share/ca-certificates/jarvis-local.crt"
+
 	previous, err := os.ReadFile(anchor)
 	if err == nil && !bytes.Equal(data, previous) {
 		return fmt.Errorf("the installed CA at %s differs from %s; restore the original authority or explicitly remove its trust before replacing it", anchor, ca)
@@ -36,19 +42,30 @@ func linuxTrust(ca string) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	changed, err := systemFile(anchor, data)
-	if err != nil {
-		return err
-	}
-	verify := func() error {
-		return exec.Command("/usr/bin/openssl", "verify", "-CAfile", "/etc/ssl/certs/ca-certificates.crt", ca).Run()
-	}
-	if changed || verify() != nil {
+	if remove {
+		if err == nil {
+			if err := privileged(nil, "/bin/rm", "--", anchor); err != nil {
+				return err
+			}
+		}
 		if err := privileged(nil, "/usr/sbin/update-ca-certificates"); err != nil {
 			return err
 		}
-		if err := verify(); err != nil {
-			return fmt.Errorf("system CA bundle does not trust %s: %w", ca, err)
+	} else {
+		changed, err := systemFile(anchor, data)
+		if err != nil {
+			return err
+		}
+		verify := func() error {
+			return exec.Command("/usr/bin/openssl", "verify", "-CAfile", "/etc/ssl/certs/ca-certificates.crt", ca).Run()
+		}
+		if changed || verify() != nil {
+			if err := privileged(nil, "/usr/sbin/update-ca-certificates"); err != nil {
+				return err
+			}
+			if err := verify(); err != nil {
+				return fmt.Errorf("system CA bundle does not trust %s: %w", ca, err)
+			}
 		}
 	}
 	home, err := os.UserHomeDir()
@@ -84,6 +101,14 @@ func linuxTrust(ca string) error {
 	}
 	name := fmt.Sprintf("Jarvis Local CA %x", sha256.Sum256(cert.Raw))
 	for _, db := range dbs {
+		if remove {
+			if exec.Command("/usr/bin/certutil", "-d", "sql:"+db, "-L", "-n", name).Run() == nil {
+				if err := exec.Command("/usr/bin/certutil", "-d", "sql:"+db, "-D", "-n", name).Run(); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if err := os.MkdirAll(db, 0700); err != nil {
 			return err
 		}

@@ -69,6 +69,18 @@ func (p paths) reconcile(action string, s registry.State) error {
 		return err
 	}
 	cfg := host.Config{CACert: ca, Versions: s.Versions}
+	if _, err := os.Stat(filepath.Join(p.data, "remote")); err == nil {
+		cfg.RemoteDir = filepath.Join(p.data, "remote")
+		f, err := os.OpenFile(filepath.Join(cfg.RemoteDir, "hosts"), os.O_CREATE|os.O_RDONLY, 0600)
+		if err != nil {
+			return err
+		}
+		if err = f.Close(); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	for i, site := range s.Sites {
 		// A stored canonical path can itself become a symlink after registration.
 		current, err := registry.Directory(site.Root)
@@ -84,6 +96,13 @@ func (p paths) reconcile(action string, s registry.State) error {
 			return fmt.Errorf("certificate for %s: %w", name, err)
 		}
 		cfg.Sites = append(cfg.Sites, host.Site{Name: name, Root: site.Root, PHP: s.Version(i), CertFile: cert, KeyFile: key})
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if err = pki.PublishLaravelCertificates(home, p.data, cfgCertificates(cfg)); err != nil {
+		return err
 	}
 	return host.Configure(cfg)
 }
@@ -218,4 +237,12 @@ func installExecutable(source, target string) error {
 		fmt.Fprintln(os.Stderr, "Installed", target)
 	}
 	return err
+}
+
+func cfgCertificates(c host.Config) map[string]string {
+	files := make(map[string]string, len(c.Sites))
+	for _, s := range c.Sites {
+		files[s.Name] = filepath.Dir(s.CertFile)
+	}
+	return files
 }

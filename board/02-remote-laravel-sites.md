@@ -1,25 +1,24 @@
 # Scope 02. Remote Laravel sites
 
-A developer on a Mac can open a Laravel site served by Jarvis on Ubuntu at the same HTTPS URL used on the server. The client needs network access to the server's IP address and port. A LAN address and a WireGuard address work the same way.
+A developer pairs two Jarvis environments across a reachable LAN or VPN. The machine hosting a site serves the same hostname and ports to local and remote browsers.
 
-## Enable access and pair a client
+## Enable access
 
-- Remote access is off after installation. On the server, `jarvis remote enable` starts a service on a selected local IP address and prints the connection command and a short-lived, single-use pairing code. If the machine has several addresses, the developer can choose which one to expose.
-- On the Mac, the developer runs `jarvis connect <ip>:<port>` and enters the code when prompted. Pairing authenticates the server and authorizes this client. Jarvis remembers the pairing and reconnects automatically after sleep or a network interruption.
-- Enabling access persists across server restarts. `jarvis remote disable` closes the listener and active tunnels. The server continues to serve its sites locally. The `jarvis share` command name is reserved for a future public tunnel.
+Remote access starts off. Running `jarvis remote enable` always prompts for an address, listing active interface names and IPs. The developer can also pass a specific IP and optional control port. The default control port is 7443. Enabling access prints the client command and a single-use pairing code that expires after ten minutes. The selected binding survives restarts. Running the command again for the same address issues a fresh code.
 
-## Opening a site
+The client runs `jarvis connect <ip>:<port>` and supplies the code. The code pins the server identity. Mutual TLS authenticates catalog updates. The client trusts the server's dedicated development authority for TLS under `.test`. All private keys stay on their originating machine.
 
-The server advertises all its linked sites to each paired client. A normal `jarvis link` or `jarvis unlink` on the server updates connected clients. After reconnecting, the Mac reconciles its routes with the server's current list, including sites added or removed while it was offline.
+## Reachability and ownership
 
-On the Mac, `.test` names resolve to loopback. Local Jarvis serves browser HTTPS using the Mac's existing development CA. For a remote site, it forwards requests and responses through the encrypted, authenticated tunnel to the server's local web endpoint, preserving the original hostname and HTTPS origin. The Laravel application, PHP, databases, and project files stay on the server.
+The client resolves each imported site to the selected server IP. Browsers connect to that IP on the port in the URL. Devices with network access to this address can open the sites and their development ports. Access to the catalog requires pairing.
 
-A Mac can use local sites and several remote environments simultaneously. `jarvis sites` identifies the environment serving each hostname. If another environment advertises a name already in use, the established route keeps its owner and Jarvis reports the conflict. While a server is offline, its names stay assigned to it and a browser request reports that the environment is unavailable.
+The server advertises all its active links. Link and unlink changes reach connected clients automatically. Clients retain existing name ownership while offline and reconcile on reconnect. Local names and previously established remote names keep their owner when a new peer advertises a duplicate. `jarvis sites` shows the owner and conflict. Disconnecting releases the names and removes the server's development trust when no remaining pairing uses it.
+
+`jarvis remote disable` closes the control and published web listeners and active connections. Local development continues. The command name `share` is reserved for future public sharing.
 
 ## Acceptance criteria
 
-1. Enable remote access on Ubuntu, pair a Mac by IP, and open an existing Laravel route in the Mac's browser. Verify the expected application response and trusted HTTPS at its original `.test` URL.
-2. Disconnect the Mac. Link one project and unlink another on Ubuntu. Reconnect and verify that both changes appear automatically.
-3. Use a local site and sites from two connected servers at the same time. Introduce a duplicate hostname and verify that the existing site still answers and the conflict is visible.
-4. Verify that an unpaired client cannot list or open sites through the listener and that a consumed pairing code cannot authorize a second client.
-5. Disable remote access while connected. Verify that the tunnel closes, the Mac reports the remote site as unavailable, and the same site still opens on Ubuntu.
+- The address picker works with one or several interfaces. An explicit address bypasses it.
+- A paired Mac opens a linked Ubuntu site over trusted HTTPS. DNS and the browser connection both identify the selected Ubuntu IP. Unpaired devices can reach published ports, and cannot read the catalog or reuse a pairing code.
+- Changes to links, duplicate names, offline peers, and a client disconnect preserve the documented name ownership.
+- Disabling access closes browser connections on the selected interface. The server still serves the same URLs on loopback.
